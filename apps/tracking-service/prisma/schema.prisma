@@ -1,0 +1,33 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+  binaryTargets   = ["native", "linux-musl-arm64-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["tracking"]
+}
+
+model ActivityLog {
+  id     String @id @default(uuid())
+  // UUID reference to User.id in Auth Service — who did it.
+  actorId String
+
+  action     String // e.g. "TASK_CREATED", "TASK_STATUS_CHANGED", "MESSAGE_SENT"
+  entityType String // e.g. "Task", "Sprint", "Channel", "Message"
+  entityId   String // UUID of the affected entity
+
+  // Flexible payload — shape differs per action type (e.g. { from, to }
+  // for a status change). Deliberately untyped at the DB level so adding
+  // a new action never requires a migration.
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([action])
+  @@schema("tracking")
+}

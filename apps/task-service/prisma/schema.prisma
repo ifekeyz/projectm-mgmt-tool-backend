@@ -1,0 +1,133 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["multiSchema"]
+  binaryTargets   = ["native", "linux-musl-arm64-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["tasks"]
+}
+
+// A Space is a Team Space (à la ClickUp): an Admin-created container that
+// scopes which Sprints/Tasks a set of members can see. Only Admins can
+// create one (enforced in the controller via the JWT's role claim, not
+// here) or add/remove members. Channels are NOT scoped to a Space — those
+// stay workspace-wide, per product decision.
+model Space {
+  id          String        @id @default(uuid())
+  name        String
+  description String?
+  createdById String
+  members     SpaceMember[]
+  sprints     Sprint[]
+  tasks       Task[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@schema("tasks")
+}
+
+model SpaceMember {
+  id      String @id @default(uuid())
+  spaceId String
+  space   Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  // UUID reference to User.id in Auth Service.
+  userId String
+
+  joinedAt DateTime @default(now())
+
+  @@unique([spaceId, userId])
+  @@schema("tasks")
+}
+
+model Task {
+  id          String     @id @default(uuid())
+  title       String
+  description String?
+  status      TaskStatus @default(OPEN)
+  priority    Priority   @default(MEDIUM)
+  // These are UUIDs referencing User.id in Auth Service.
+  // No cross-service foreign key — service boundaries stay intact.
+  assigneeId  String?
+  createdById String
+
+  sprintId String?
+  sprint   Sprint? @relation(fields: [sprintId], references: [id])
+
+  // Nullable so existing/legacy tasks (created before Spaces existed)
+  // keep working, visible to everyone. New tasks created under a Sprint
+  // automatically inherit that Sprint's spaceId (see task.controller.ts).
+  spaceId String?
+  space   Space?  @relation(fields: [spaceId], references: [id])
+
+  comments Comment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@schema("tasks")
+}
+
+model Comment {
+  id     String @id @default(uuid())
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  // UUID reference to User.id in Auth Service.
+  authorId String
+
+  body String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@schema("tasks")
+}
+
+model Sprint {
+  id        String       @id @default(uuid())
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  goal      String?
+  status    SprintStatus @default(PLANNED)
+  tasks     Task[]
+
+  // Nullable for the same legacy reason as Task.spaceId above.
+  spaceId String?
+  space   Space?  @relation(fields: [spaceId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@schema("tasks")
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+
+  @@schema("tasks")
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+
+  @@schema("tasks")
+}
+
+enum SprintStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+
+  @@schema("tasks")
+}

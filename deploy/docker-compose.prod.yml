@@ -1,0 +1,27 @@
+# Production overlay — used alongside the base docker-compose.yml, never
+# on its own:
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+#
+# The only thing this changes: Postgres and Redis are bound to
+# 127.0.0.1 instead of 0.0.0.0. Locally, exposing them on all interfaces
+# is harmless (your Mac isn't reachable from the internet). On a real
+# EC2 instance, leaving those ports open on 0.0.0.0 would mean anyone
+# who finds your public IP can connect straight to your database with
+# the default "postgres/postgres" credentials — binding to 127.0.0.1
+# keeps them reachable from the box itself (needed for `prisma migrate
+# deploy`, which runs from the EC2 host, not from inside a container)
+# while making them completely unreachable from outside.
+#
+# Nothing else needs to change — the four app services and Jitsi are
+# only reached through nginx (deploy/nginx/*.conf) on 80/443, and JVB's
+# UDP 10000 is meant to be publicly reachable (that's how call media
+# actually gets to participants), so it's left as-is.
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"

@@ -1,0 +1,195 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: pmtool
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-schemas.sql:/docker-entrypoint-initdb.d/init-schemas.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: apps/auth-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: 4001
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/pmtool?schema=auth
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-string}
+    ports:
+      - "4001:4001"
+
+  task-service:
+    build:
+      context: .
+      dockerfile: apps/task-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: 4002
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/pmtool?schema=tasks
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-string}
+    ports:
+      - "4002:4002"
+
+  messaging-service:
+    build:
+      context: .
+      dockerfile: apps/messaging-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: 4003
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/pmtool?schema=messaging
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-string}
+    ports:
+      - "4003:4003"
+
+  tracking-service:
+    build:
+      context: .
+      dockerfile: apps/tracking-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: 4004
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/pmtool?schema=tracking
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-string}
+    ports:
+      - "4004:4004"
+
+  # ---------------------------------------------------------------------
+  # Self-hosted Jitsi Meet (4 services below) — replaces the public
+  # meet.jit.si server. Two things this buys you that the public server
+  # can't: no 5-minute forced disconnect on embedded calls, and no
+  # "waiting for a moderator to log in" gate — since you own this
+  # instance, ENABLE_AUTH=0 below means anyone joining is immediately a
+  # full participant, no login of any kind required.
+  #
+  # Required one-time setup: copy docker/jitsi.env.example to
+  # docker/jitsi.env and fill in the secrets (see that file for exact
+  # commands to generate them). See the root README's Jitsi section for
+  # the full walkthrough, including the JVB_ADVERTISE_IPS caveat if
+  # you're not running this on the same machine as everyone connecting.
+  # ---------------------------------------------------------------------
+
+  jitsi-prosody:
+    image: jitsi/prosody:stable-9646
+    restart: unless-stopped
+    env_file: docker/jitsi.env
+    environment:
+      TZ: UTC
+    volumes:
+      - jitsi-prosody-config:/config
+    networks:
+      meet.jitsi:
+        aliases:
+          - xmpp.meet.jitsi
+
+  jitsi-jicofo:
+    image: jitsi/jicofo:stable-9646
+    restart: unless-stopped
+    depends_on:
+      - jitsi-prosody
+    env_file: docker/jitsi.env
+    environment:
+      TZ: UTC
+    volumes:
+      - jitsi-jicofo-config:/config
+    networks:
+      meet.jitsi:
+        aliases:
+          - focus.meet.jitsi
+
+  jitsi-jvb:
+    image: jitsi/jvb:stable-9646
+    restart: unless-stopped
+    depends_on:
+      - jitsi-prosody
+    env_file: docker/jitsi.env
+    environment:
+      TZ: UTC
+      DOCKER_HOST_ADDRESS: ${JVB_ADVERTISE_IPS:-127.0.0.1}
+    ports:
+      - "10000:10000/udp"
+    volumes:
+      - jitsi-jvb-config:/config
+    networks:
+      meet.jitsi:
+        aliases:
+          - jvb.meet.jitsi
+
+  jitsi-web:
+    image: jitsi/web:stable-9646
+    restart: unless-stopped
+    depends_on:
+      - jitsi-prosody
+      - jitsi-jicofo
+      - jitsi-jvb
+    env_file: docker/jitsi.env
+    environment:
+      TZ: UTC
+      DISABLE_HTTPS: "1"
+      ENABLE_AUTH: "0"
+      ENABLE_GUESTS: "1"
+      ENABLE_LOBBY: "0"
+    ports:
+      - "8000:80"
+    volumes:
+      - jitsi-web-config:/config
+    networks:
+      meet.jitsi:
+        aliases:
+          - web.meet.jitsi
+
+networks:
+  meet.jitsi:
+
+volumes:
+  pgdata:
+  jitsi-prosody-config:
+  jitsi-jicofo-config:
+  jitsi-jvb-config:
+  jitsi-web-config:

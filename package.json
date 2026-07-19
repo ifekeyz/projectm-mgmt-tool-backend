@@ -1,0 +1,33 @@
+{
+  "name": "project-mgmt-tool",
+  "private": true,
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+
+    "docker:up": "docker compose up --build",
+    "docker:up:d": "docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "docker:reset": "docker compose down -v",
+
+    "env:copy": "cp -n apps/auth-service/.env.example apps/auth-service/.env; cp -n apps/task-service/.env.example apps/task-service/.env; cp -n apps/messaging-service/.env.example apps/messaging-service/.env; cp -n apps/tracking-service/.env.example apps/tracking-service/.env; cp -n docker/jitsi.env.example docker/jitsi.env; echo 'Env files ready — edit JWT_SECRET to match across all four services, and generate real secrets in docker/jitsi.env (see comments in that file) before running.'",
+
+    "prisma:generate": "pnpm --filter @pmtool/auth-service run prisma:generate && pnpm --filter @pmtool/task-service run prisma:generate && pnpm --filter @pmtool/messaging-service run prisma:generate && pnpm --filter @pmtool/tracking-service run prisma:generate",
+    "prisma:migrate": "pnpm --filter @pmtool/auth-service run prisma:migrate && pnpm --filter @pmtool/task-service run prisma:migrate && pnpm --filter @pmtool/messaging-service run prisma:migrate && pnpm --filter @pmtool/tracking-service run prisma:migrate",
+    "prisma:migrate:deploy": "pnpm --filter @pmtool/auth-service run prisma:migrate:deploy && pnpm --filter @pmtool/task-service run prisma:migrate:deploy && pnpm --filter @pmtool/messaging-service run prisma:migrate:deploy && pnpm --filter @pmtool/tracking-service run prisma:migrate:deploy",
+
+    "jitsi:secrets": "node -e \"const fs=require('fs');const crypto=require('crypto');const p='docker/jitsi.env';let c=fs.readFileSync(p,'utf8');const gen=()=>crypto.randomBytes(16).toString('hex');c=c.replace('JICOFO_COMPONENT_SECRET=change-me-generate-with-openssl-rand-hex-16','JICOFO_COMPONENT_SECRET='+gen());c=c.replace('JICOFO_AUTH_PASSWORD=change-me-generate-with-openssl-rand-hex-16','JICOFO_AUTH_PASSWORD='+gen());c=c.replace('JVB_AUTH_PASSWORD=change-me-generate-with-openssl-rand-hex-16','JVB_AUTH_PASSWORD='+gen());fs.writeFileSync(p,c);console.log('Generated fresh secrets in docker/jitsi.env');\"",
+
+    "setup": "pnpm install && pnpm env:copy && pnpm jitsi:secrets && pnpm docker:up:d && pnpm wait-for-db && pnpm prisma:migrate && echo 'Setup complete — services running in the background. Try: pnpm health'",
+    "wait-for-db": "node -e \"const net=require('net');let tries=0;const wait=()=>new Promise((resolve,reject)=>{if(tries++>30){reject(new Error('Postgres did not come up after 30s - check docker compose logs postgres'));return;}const s=net.connect(5432,'localhost',()=>{s.end();resolve();});s.on('error',()=>setTimeout(()=>wait().then(resolve,reject),1000));});wait().catch(e=>{console.error(e.message);process.exit(1);})\"",
+
+    "health": "for p in 4001 4002 4003 4004; do echo \"port $p:\"; curl -s -m 3 http://localhost:$p/health || echo 'FAILED'; echo; done; echo 'jitsi-web (port 8000):'; curl -s -m 3 -o /dev/null -w '%{http_code}\\n' http://localhost:8000 || echo 'FAILED'"
+  },
+  "devDependencies": {
+    "turbo": "^2.1.0",
+    "typescript": "^5.5.4"
+  }
+}
